@@ -52,6 +52,7 @@ h3{border-color:#3fc48a}
 .item.sub{margin-left:12px;font-weight:600}
 .item.header{margin-left:0;font-weight:600;background:#dcf5e9}
 .sortable-ghost{opacity:.4}
+.tutup-kiri .kiri,.tutup-kanan .kanan{display:none}
 </style>
 </head>
 <body>
@@ -72,6 +73,11 @@ function h(tag, props, ...kids){
   return el;
 }
 const btn = (text, onclick, cls='btn-outline-secondary') => h('button',{type:'button',textContent:text,onclick,className:'btn btn-sm '+cls});
+function toggle(name){
+  const on = document.body.classList.toggle(name);
+  try{localStorage.setItem(name, on?'1':'')}catch(e){}
+}
+['tutup-kiri','tutup-kanan'].forEach(n=>{ try{ if(localStorage.getItem(n)) document.body.classList.add(n) }catch(e){} });
 function skin(admin){
   app.className = admin ? 'admin' : '';
   app.querySelectorAll('input:not([type=color]),textarea,select').forEach(x=>x.classList.add(
@@ -187,7 +193,7 @@ function builder(){
     card.id = 'c'+q.id;
     return card;
   });
-  const add = h('aside',{className:'side col-md-3 col-lg-2 order-last order-md-first'}, h('h6',{textContent:'Tambah item'}),
+  const add = h('aside',{className:'side kiri col-md-3 col-lg-2 order-last order-md-first'}, h('h6',{textContent:'Tambah item'}),
     Object.entries(TYPES).map(([type,t])=>btn(t,()=>{list.push({id:'q'+Date.now(),type,label:'',options:'Pilihan 1\nPilihan 2'}); redraw()})));
   const save = btn('Simpan & terbitkan', async()=>{
     if(!SCRIPT_URL) return alert('SCRIPT_URL belum diisi. Draf hanya tersimpan di browser ini.');
@@ -214,12 +220,12 @@ function builder(){
     list.splice(list.indexOf(ref)+(to>from?1:0), 0, ...block);
     redraw();
   }});
-  const outline = h('aside',{className:'side col-12 col-lg-3 order-last'}, h('h6',{textContent:'Susunan form'}),
+  const outline = h('aside',{className:'side kanan col-12 col-lg-3 order-last'}, h('h6',{textContent:'Susunan form'}),
     h('div',{className:'mute',textContent:'Geser untuk memindahkan. Header membawa isi bagiannya.'}), rowsList);
   app.replaceChildren(
-    h('nav',{className:'bar'}, h('strong',{textContent:'Form Builder'}),
-      h('div',{}, btn('Pratinjau',()=>render(true),'btn-outline-secondary'), save)),
-    h('div',{className:'row g-0'}, add, h('div',{className:'col-md-9 col-lg-7'}, h('div',{className:'work'},
+    h('nav',{className:'bar'}, h('div',{}, btn('☰ Tambah item',()=>toggle('tutup-kiri')), h('strong',{className:'ms-2',textContent:'Form Builder'})),
+      h('div',{}, btn('☰ Susunan',()=>toggle('tutup-kanan')), btn('Pratinjau',()=>render(true),'btn-outline-secondary'), save)),
+    h('div',{className:'row g-0'}, add, h('div',{className:'col-12 col-md'}, h('div',{className:'work'},
     h('div',{className:'card top'}, h('h1',{textContent:'Editor form'}), field(form,'title','Judul form'), rich(form,'desc','Deskripsi form')),
     ...cards)), outline));
   skin(true);
