@@ -53,6 +53,8 @@ h3{border-color:#3fc48a}
 .item.header{margin-left:0;font-weight:600;background:#dcf5e9}
 .sortable-ghost{opacity:.4}
 .tutup-kiri .kiri,.tutup-kanan .kanan{display:none}
+.flow{display:flex;align-items:center;gap:8px}
+.flow span{flex:0 0 35%}
 </style>
 </head>
 <body>
@@ -160,10 +162,38 @@ function builder(){
       if(q.src) card.append(h('img',{src:q.src,alt:''}));
     }
     if(CHOICE.includes(q.type)){
-      const t = field(q,'options','Satu pilihan per baris','textarea'); t.rows=4; card.append(t);
+      const t = field(q,'options','Satu pilihan per baris','textarea'); t.rows=4;
+      const flow = h('div',{});
+      const fill = ()=>{
+        const later = list.slice(i+1).filter(x=>x.type==='header'||x.type==='sub');
+        const vals = x => x.showIf===q.id ? (x.showVal||'').split('\n').filter(Boolean) : [];
+        flow.replaceChildren(h('div',{className:'mute',textContent:'Alur: kalau memilih ini, munculkan bagian…'}),
+          ...(q.options||'').split('\n').map(o=>o.trim()).filter(Boolean).map(o=>{
+            const sel = h('select',{className:'form-select form-select-sm',onchange:e=>{
+              later.forEach(x=>{ const v=vals(x); if(!v.includes(o)) return;
+                x.showVal = v.filter(y=>y!==o).join('\n'); if(!x.showVal) x.showIf=''; });
+              const id = e.target.value;
+              if(id==='new'){
+                const n = Date.now();
+                list.push({id:'q'+n,type:'header',label:'Bagian '+o,showIf:q.id,showVal:o},{id:'q'+(n+1),type:'short',label:''});
+              } else if(id){
+                const x = list.find(y=>y.id===id);
+                x.showVal = [...vals(x),o].join('\n'); x.showIf = q.id;
+              }
+              redraw();
+            }}, h('option',{value:'',textContent:'Tidak ada (lanjut biasa)'}),
+              later.map(x=>h('option',{value:x.id,textContent:x.label||'(tanpa judul)'})),
+              h('option',{value:'new',textContent:'+ Buat bagian baru'}));
+            sel.value = (later.find(x=>vals(x).includes(o))||{}).id || '';
+            return h('div',{className:'flow'}, h('span',{textContent:o}), sel);
+          }));
+      };
+      t.addEventListener('input',fill);
+      fill();
+      card.append(t, flow);
     }
     if(!STATIC.includes(q.type))
-      card.append(h('label',{className:'opt'}, h('input',{type:'checkbox',checked:!!q.required,onchange:e=>{q.required=e.target.checked; keep()}}),'Wajib diisi'));
+      card.append(h('label',{className:'opt form-check form-switch'}, h('input',{type:'checkbox',checked:!!q.required,onchange:e=>{q.required=e.target.checked; keep()}}),'Wajib diisi'));
     const above = list.slice(0,i);
     const head = [...above].reverse().find(x=>x.type==='header');
     const sub = [...above.slice(above.lastIndexOf(head)+1)].reverse().find(x=>x.type==='sub');
@@ -181,6 +211,7 @@ function builder(){
         const v = h('select',{onchange:e=>{q.showVal=e.target.value; keep()}},
           h('option',{value:'',textContent:'Jawaban apa saja'}),
           CHOICE.includes(p.type) && (p.options||'').split('\n').map(o=>o.trim()).filter(Boolean).map(o=>h('option',{value:o,textContent:'Hanya jika memilih: '+o})));
+        if((q.showVal||'').includes('\n')) v.append(h('option',{value:q.showVal,textContent:'Jika memilih: '+q.showVal.split('\n').join(' / ')}));
         v.value = q.showVal||'';
         card.append(v);
       }
@@ -246,7 +277,7 @@ function render(preview){
     form.items.forEach(q=>{
       const p = form.items.find(x=>x.id===q.showIf);
       const v = p ? value(p) : '';
-      const own = !p || (q.showVal ? v.split(', ').includes(q.showVal) : !!v);
+      const own = !p || (q.showVal ? q.showVal.split('\n').some(o=>v.split(', ').includes(o)) : !!v);
       let show = inHead && inSub && own;
       if(q.type==='header'){ inHead = show = own; inSub = true; }
       if(q.type==='sub'){ inSub = own; show = inHead && own; }
