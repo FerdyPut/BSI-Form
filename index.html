@@ -181,7 +181,7 @@ function render(preview){
     if(SCRIPT_URL) form = await api();
     else form = JSON.parse(localStorage.getItem('draft')) || form;
   }catch(e){ app.textContent = 'Gagal memuat form. Cek SCRIPT_URL dan akses deployment.'; return; }
-  admin ? builder() : render();
+  admin || !SCRIPT_URL || !form.items.length ? builder() : render();
 })();
 onhashchange = () => location.reload();
 </script>
