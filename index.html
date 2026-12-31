@@ -64,7 +64,7 @@ h3{border-color:#3fc48a}
 <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js"></script>
 <script>
 // TEMPEL URL Web App dari Google Apps Script di sini:
-const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbznHg0KOCD-6vd-y-70fxu2yoaQt7XefYWSLmrQb-y5IIlXuB5Ge4al1G62v3FjAQea/exec';
+const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbxjc-F60tA7M7g9IWCnK7O873lqQfLVWngCpB1F__uwNXbHdy6kEchcoIH3aK1XGM56/exec';
 
 const TYPES = {header:'Header bagian',sub:'Sub-bagian',info:'Teks penjelasan',image:'Gambar',short:'Jawaban singkat',long:'Paragraf',number:'Angka',date:'Tanggal',radio:'Pilihan ganda',checkbox:'Kotak centang',select:'Dropdown',file:'Upload foto',table:'Tabel bergambar'};
 const CHOICE = ['radio','checkbox','select'], STATIC = ['header','sub','info','image'];
@@ -379,7 +379,15 @@ function pickPage(surveys){
 }
 async function adminList(){
   const call = (action,extra) => api({action,password:adminPass,...extra});
-  const {surveys} = await call('load');
+  const {surveys, areas} = await call('load');
+  const access = x => {
+    const boxes = areas.map(a=>h('input',{type:'checkbox',value:a,checked:x.areas.includes(a)}));
+    return h('details',{className:'mt-2'},
+      h('summary',{textContent:'Akses: '+(x.areas.join(', ')||'semua area')}),
+      h('div',{className:'mute',textContent:'Centang area yang boleh mengisi. Kosongkan semua = semua area boleh.'}),
+      ...boxes.map((b,k)=>h('label',{className:'opt'}, b, areas[k])),
+      btn('Simpan akses',run(async()=>{ await call('access',{id:x.id,areas:boxes.filter(b=>b.checked).map(b=>b.value)}); await adminList(); }),'btn-primary'));
+  };
   const edit = async(id,f)=>{ surveyId = id; form = f || (await call('get',{id})).form; builder(); };
   const create = async(f)=>{
     const id = 's'+Date.now();
@@ -387,7 +395,6 @@ async function adminList(){
     await edit(id,f);
   };
   const run = job => () => job().catch(fail);
-  skin(false);
   app.replaceChildren(
     h('div',{className:'card top'}, h('h1',{textContent:'Daftar survey'}),
       btn('+ Survey baru',run(()=>create({title:'Survey baru',desc:'',items:[]})),'btn-primary')),
@@ -395,7 +402,8 @@ async function adminList(){
       h('div',{className:'mute',textContent:x.active?'Aktif':'Nonaktif'}),
       btn('Edit',run(()=>edit(x.id))),
       btn('Duplikat',run(async()=>{ const f = (await call('get',{id:x.id})).form; f.title += ' (salinan)'; await create(f); })),
-      btn(x.active?'Nonaktifkan':'Aktifkan',run(async()=>{ await call('toggle',{id:x.id}); await adminList(); })))));
+      btn(x.active?'Nonaktifkan':'Aktifkan',run(async()=>{ await call('toggle',{id:x.id}); await adminList(); })), access(x))));
+  skin(false);
 }
 function loginPage(){
   skin(false);
