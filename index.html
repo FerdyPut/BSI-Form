@@ -55,6 +55,8 @@ h3{border-color:#3fc48a}
 .tutup-kiri .kiri,.tutup-kanan .kanan{display:none}
 .flow{display:flex;align-items:center;gap:8px}
 .flow span{flex:0 0 35%}
+.trow{display:grid;grid-template-columns:1fr 40%;gap:12px;align-items:center;border-top:1px solid #edf0f5;padding:10px 0}
+.trow img{max-height:140px}
 </style>
 </head>
 <body>
@@ -64,7 +66,7 @@ h3{border-color:#3fc48a}
 // TEMPEL URL Web App dari Google Apps Script di sini:
 const SCRIPT_URL = '';
 
-const TYPES = {header:'Header bagian',sub:'Sub-bagian',info:'Teks penjelasan',image:'Gambar',short:'Jawaban singkat',long:'Paragraf',number:'Angka',date:'Tanggal',radio:'Pilihan ganda',checkbox:'Kotak centang',select:'Dropdown',file:'Upload foto'};
+const TYPES = {header:'Header bagian',sub:'Sub-bagian',info:'Teks penjelasan',image:'Gambar',short:'Jawaban singkat',long:'Paragraf',number:'Angka',date:'Tanggal',radio:'Pilihan ganda',checkbox:'Kotak centang',select:'Dropdown',file:'Upload foto',table:'Tabel bergambar'};
 const CHOICE = ['radio','checkbox','select'], STATIC = ['header','sub','info','image'];
 const app = document.getElementById('app');
 let form = {title:'Form Baru', desc:'', items:[]};
@@ -192,6 +194,22 @@ function builder(){
       fill();
       card.append(t, flow);
     }
+    if(q.type==='table'){
+      const o = field(q,'options','Pilihan centang, satu per baris','textarea'); o.rows=2;
+      card.append(h('div',{className:'mute',textContent:'Pilihan untuk baris centang'}), o);
+      q.rows = q.rows || [];
+      q.rows.forEach((row,k)=>{
+        const mode = h('select',{onchange:e=>{row.mode=e.target.value; keep()}},
+          h('option',{value:'check',textContent:'Jawab: centang pilihan'}), h('option',{value:'text',textContent:'Jawab: isi sendiri'}));
+        mode.value = row.mode||'check';
+        card.append(h('div',{className:'trow'},
+          h('div',{}, field(row,'label','Isi baris '+(k+1)), mode),
+          h('div',{}, row.src && h('img',{src:row.src,alt:''}),
+            h('input',{type:'file',accept:'image/*',onchange:async e=>{row.src=await shrink(e.target.files[0]); redraw()}}),
+            btn('Hapus baris',()=>{q.rows.splice(k,1); redraw()}))));
+      });
+      card.append(btn('+ Tambah baris',()=>{q.rows.push({mode:'check'}); redraw()}));
+    }
     if(!STATIC.includes(q.type))
       card.append(h('label',{className:'opt form-check form-switch'}, h('input',{type:'checkbox',checked:!!q.required,onchange:e=>{q.required=e.target.checked; keep()}}),'Wajib diisi'));
     const above = list.slice(0,i);
@@ -219,13 +237,13 @@ function builder(){
     }
     const move = d => { const j=i+d; if(list[j]){[list[i],list[j]]=[list[j],list[i]]; redraw()} };
     card.append(btn('Naik',()=>move(-1)), btn('Turun',()=>move(1)),
-      btn('Duplikat',()=>{list.splice(i+1,0,{...q,id:'q'+Date.now()}); redraw()}),
+      btn('Duplikat',()=>{list.splice(i+1,0,{...structuredClone(q),id:'q'+Date.now()}); redraw()}),
       btn('Hapus',()=>{if(confirm('Hapus item ini?')){list.splice(i,1); redraw()}}));
     card.id = 'c'+q.id;
     return card;
   });
   const add = h('aside',{className:'side kiri col-md-3 col-lg-2 order-last order-md-first'}, h('h6',{textContent:'Tambah item'}),
-    Object.entries(TYPES).map(([type,t])=>btn(t,()=>{list.push({id:'q'+Date.now(),type,label:'',options:'Pilihan 1\nPilihan 2'}); redraw()})));
+    Object.entries(TYPES).map(([type,t])=>btn(t,()=>{list.push({id:'q'+Date.now(),type,label:'',options:type==='table'?'Ya\nTidak':'Pilihan 1\nPilihan 2',rows:[{mode:'check'}]}); redraw()})));
   const save = btn('Simpan & terbitkan', async()=>{
     if(!SCRIPT_URL) return alert('SCRIPT_URL belum diisi. Draf hanya tersimpan di browser ini.');
     const password = prompt('Password admin:');
@@ -265,11 +283,16 @@ function builder(){
 /* ---------- Halaman isi ---------- */
 function render(preview){
   const rows = {};
+  const answers = q => rows[q.id].cells.map(c=>{
+    const x = c.querySelector('input[type=text]') || c.querySelector('input:checked');
+    return x ? x.value.trim() : '';
+  });
   const value = q => {
     const r = rows[q.id];
     if(!r || r.el.hidden) return '';
     if(q.type==='radio'||q.type==='checkbox') return [...r.el.querySelectorAll('input:checked')].map(x=>x.value).join(', ');
     if(q.type==='file') return r.data||'';
+    if(q.type==='table') return answers(q).map((a,k)=>a && (q.rows[k].label||'Baris '+(k+1))+': '+a).filter(Boolean).join('; ');
     return r.input.value.trim();
   };
   const refresh = () => {
@@ -291,6 +314,12 @@ function render(preview){
     const el = r.el = h('div',{className:'card'}, h('strong',{textContent:(q.label||'')+(q.required?' *':'')}), help);
     const opts = (q.options||'').split('\n').map(s=>s.trim()).filter(Boolean);
     if(q.type==='image'){ if(q.src) el.append(h('img',{src:q.src,alt:q.label||''})); }
+    else if(q.type==='table'){
+      r.cells = (q.rows||[]).map((row,k)=>h('div',{}, h('div',{textContent:row.label||''}),
+        row.mode==='text' ? h('input',{type:'text',placeholder:'Isi sendiri'})
+        : opts.map(o=>h('label',{className:'me-3'}, h('input',{type:'radio',name:q.id+'_'+k,value:o,className:'me-1'}), o))));
+      el.append(...r.cells.map((c,k)=>h('div',{className:'trow'}, c, h('div',{}, q.rows[k].src && h('img',{src:q.rows[k].src,alt:q.rows[k].label||''})))));
+    }
     else if(q.type==='radio'||q.type==='checkbox')
       el.append(...opts.map(o=>h('label',{className:'opt'}, h('input',{type:q.type,name:q.id,value:o}), o)));
     else if(q.type==='select')
@@ -311,7 +340,7 @@ function render(preview){
     for(const q of form.items){
       if(STATIC.includes(q.type) || rows[q.id].el.hidden) continue;
       const v = value(q);
-      if(q.required && !v){ rows[q.id].el.scrollIntoView(); return alert('Mohon isi: '+q.label); }
+      if(q.required && (!v || q.type==='table' && answers(q).includes(''))){ rows[q.id].el.scrollIntoView(); return alert('Mohon isi: '+q.label); }
       answers[q.id] = v;
     }
     if(preview || !SCRIPT_URL) return alert('Mode pratinjau, jawaban tidak dikirim.');
