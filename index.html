@@ -44,10 +44,19 @@ h3{border-color:#3fc48a}
 .side{background:#fff;color:#9aa1b3;border-right:1px solid #edf0f5}
 .side .btn{color:#5d6579;border:0;padding:10px 12px}
 .work{max-width:820px}
+.tools{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin-top:8px}
+.tools .btn,.tools select{margin:0;width:auto}
+.rich{min-height:70px;height:auto}
+.rich:empty::before{content:attr(data-ph);color:#9aa1b3}
+.item{cursor:grab;background:#f7f9fc;color:#14193a;border:1px solid #edf0f5;border-radius:8px;padding:8px 10px;margin:6px 0 0 24px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;user-select:none}
+.item.sub{margin-left:12px;font-weight:600}
+.item.header{margin-left:0;font-weight:600;background:#dcf5e9}
+.sortable-ghost{opacity:.4}
 </style>
 </head>
 <body>
 <main id="app">Memuat…</main>
+<script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js"></script>
 <script>
 // TEMPEL URL Web App dari Google Apps Script di sini:
 const SCRIPT_URL = '';
@@ -65,7 +74,7 @@ function h(tag, props, ...kids){
 const btn = (text, onclick, cls='btn-outline-secondary') => h('button',{type:'button',textContent:text,onclick,className:'btn btn-sm '+cls});
 function skin(admin){
   app.className = admin ? 'admin' : '';
-  app.querySelectorAll('input,textarea,select').forEach(x=>x.classList.add(
+  app.querySelectorAll('input:not([type=color]),textarea,select').forEach(x=>x.classList.add(
     x.tagName==='SELECT' ? 'form-select' : ['radio','checkbox'].includes(x.type) ? 'form-check-input' : 'form-control'));
 }
 
@@ -92,6 +101,38 @@ async function api(body){
   return data;
 }
 
+/* editor teks berformat */
+function clean(html){
+  const doc = new DOMParser().parseFromString(html||'','text/html');
+  [...doc.body.querySelectorAll('*')].reverse().forEach(el=>{
+    if(/^(SCRIPT|STYLE)$/.test(el.tagName)) return el.remove();
+    if(!/^(B|I|U|STRONG|EM|UL|OL|LI|BR|DIV|P|SPAN|FONT)$/.test(el.tagName)) return el.replaceWith(...el.childNodes);
+    [...el.attributes].forEach(a=>{ if(!['color','face','size','style'].includes(a.name) || /url\(|position/i.test(a.value)) el.removeAttribute(a.name) });
+  });
+  return doc.body.innerHTML;
+}
+function rich(obj, key, placeholder){
+  let range;
+  const box = h('div',{className:'form-control rich',contentEditable:'true',innerHTML:clean(obj[key])});
+  box.dataset.ph = placeholder;
+  const store = ()=>{ obj[key] = box.textContent.trim() ? clean(box.innerHTML) : ''; keep(); };
+  const remember = ()=>{ const s=getSelection(); if(s.rangeCount && box.contains(s.anchorNode)) range=s.getRangeAt(0); };
+  const run = (cmd,val)=>{ box.focus(); if(range){getSelection().removeAllRanges(); getSelection().addRange(range)} document.execCommand(cmd,false,val); remember(); store(); };
+  box.oninput = ()=>{remember(); store()};
+  box.onkeyup = box.onmouseup = box.onblur = remember;
+  box.onpaste = e=>{ e.preventDefault(); document.execCommand('insertText',false,e.clipboardData.getData('text/plain')); };
+  const b = (label,cmd,title)=>h('button',{type:'button',textContent:label,title,className:'btn btn-sm btn-outline-secondary',onmousedown:e=>e.preventDefault(),onclick:()=>run(cmd)});
+  const pick = (cmd,label,opts)=>h('select',{className:'form-select form-select-sm',onchange:e=>{run(cmd,e.target.value); e.target.selectedIndex=0}},
+    h('option',{textContent:label,disabled:true,selected:true}), opts.map(([v,t])=>h('option',{value:v,textContent:t})));
+  return h('div',{},
+    h('div',{className:'tools'}, b('B','bold','Tebal'), b('I','italic','Miring'), b('U','underline','Garis bawah'),
+      b('Kiri','justifyLeft'), b('Tengah','justifyCenter'), b('• Daftar','insertUnorderedList'), b('Hapus format','removeFormat'),
+      pick('fontName','Font',['Poppins','Arial','Georgia','Courier New','Comic Sans MS'].map(f=>[f,f])),
+      pick('fontSize','Ukuran',[[2,'Kecil'],[3,'Normal'],[5,'Besar']]),
+      h('input',{type:'color',title:'Warna teks',onchange:e=>run('foreColor',e.target.value)})),
+    box);
+}
+
 /* ---------- Editor (buka dengan #admin) ---------- */
 function keep(){ try{localStorage.setItem('draft', JSON.stringify(form))}catch(e){} }
 function field(obj, key, placeholder, tag='input'){
@@ -107,7 +148,7 @@ function builder(){
     type.value = q.type;
     const card = h('div',{className:'card'}, type,
       field(q,'label', q.type==='image'?'Keterangan gambar':'Judul / pertanyaan'));
-    if(q.type!=='image') card.append(field(q,'help','Deskripsi (opsional)','textarea'));
+    if(q.type!=='image') card.append(rich(q,'help','Deskripsi (opsional)'));
     if(q.type==='image'){
       card.append(h('input',{type:'file',accept:'image/*',onchange:async e=>{q.src=await shrink(e.target.files[0]); redraw()}}));
       if(q.src) card.append(h('img',{src:q.src,alt:''}));
@@ -117,18 +158,33 @@ function builder(){
     }
     if(!STATIC.includes(q.type))
       card.append(h('label',{className:'opt'}, h('input',{type:'checkbox',checked:!!q.required,onchange:e=>{q.required=e.target.checked; keep()}}),'Wajib diisi'));
-    const parents = list.slice(0,i).filter(p=>CHOICE.includes(p.type));
+    const above = list.slice(0,i);
+    const head = [...above].reverse().find(x=>x.type==='header');
+    const sub = [...above.slice(above.lastIndexOf(head)+1)].reverse().find(x=>x.type==='sub');
+    if(q.type!=='header' && (head||sub))
+      card.append(h('div',{className:'mute',textContent:'Masuk bagian: '+[head, q.type!=='sub' && sub].filter(Boolean).map(x=>x.label||'(tanpa judul)').join(' > ')}));
+    const parents = above.filter(p=>!STATIC.includes(p.type));
     if(parents.length){
-      const s = h('select',{onchange:e=>{q.showIf=e.target.value; keep()}},
+      const s = h('select',{onchange:e=>{q.showIf=e.target.value; q.showVal=''; redraw()}},
         h('option',{value:'',textContent:'Selalu tampil'}),
-        parents.map(p=>h('option',{value:p.id,textContent:'Tampil jika: '+(p.label||'(tanpa judul)')})));
+        parents.map(p=>h('option',{value:p.id,textContent:'Tampil jika dijawab: '+(p.label||'(tanpa judul)')})));
       s.value = q.showIf||'';
-      card.append(s, field(q,'showVal','…jawabannya sama dengan (tulis pilihannya)'));
+      card.append(s);
+      const p = parents.find(x=>x.id===q.showIf);
+      if(p){
+        const v = h('select',{onchange:e=>{q.showVal=e.target.value; keep()}},
+          h('option',{value:'',textContent:'Jawaban apa saja'}),
+          CHOICE.includes(p.type) && (p.options||'').split('\n').map(o=>o.trim()).filter(Boolean).map(o=>h('option',{value:o,textContent:'Hanya jika memilih: '+o})));
+        v.value = q.showVal||'';
+        card.append(v);
+      }
+      if(q.type==='header'||q.type==='sub') card.append(h('div',{className:'mute',textContent:'Syarat ini berlaku untuk semua item di bagian ini.'}));
     }
     const move = d => { const j=i+d; if(list[j]){[list[i],list[j]]=[list[j],list[i]]; redraw()} };
     card.append(btn('Naik',()=>move(-1)), btn('Turun',()=>move(1)),
       btn('Duplikat',()=>{list.splice(i+1,0,{...q,id:'q'+Date.now()}); redraw()}),
       btn('Hapus',()=>{if(confirm('Hapus item ini?')){list.splice(i,1); redraw()}}));
+    card.id = 'c'+q.id;
     return card;
   });
   const add = h('aside',{className:'side col-md-3 col-lg-2 order-last order-md-first'}, h('h6',{textContent:'Tambah item'}),
@@ -142,12 +198,30 @@ function builder(){
     catch(e){ alert('Gagal menyimpan: '+e.message); }
     save.disabled = false;
   },'btn-primary');
+  const rowsList = h('div',{}, list.map(q=>h('div',{
+    className:'item '+q.type,
+    textContent:'⠿ '+(q.label||TYPES[q.type]),
+    onclick:()=>document.getElementById('c'+q.id).scrollIntoView({behavior:'smooth'})
+  })));
+  if(window.Sortable) Sortable.create(rowsList,{animation:150, onEnd:({oldIndex:from,newIndex:to})=>{
+    if(from===to) return;
+    const type = list[from].type;
+    let len = 1;
+    if(type==='header'||type==='sub')
+      while(list[from+len] && list[from+len].type!=='header' && !(type==='sub' && list[from+len].type==='sub')) len++;
+    if(to>from && to<from+len) return redraw();
+    const ref = list[to], block = list.splice(from,len);
+    list.splice(list.indexOf(ref)+(to>from?1:0), 0, ...block);
+    redraw();
+  }});
+  const outline = h('aside',{className:'side col-12 col-lg-3 order-last'}, h('h6',{textContent:'Susunan form'}),
+    h('div',{className:'mute',textContent:'Geser untuk memindahkan. Header membawa isi bagiannya.'}), rowsList);
   app.replaceChildren(
     h('nav',{className:'bar'}, h('strong',{textContent:'Form Builder'}),
       h('div',{}, btn('Pratinjau',()=>render(true),'btn-outline-secondary'), save)),
-    h('div',{className:'row g-0'}, add, h('div',{className:'col-md-9 col-lg-10'}, h('div',{className:'work'},
-    h('div',{className:'card top'}, h('h1',{textContent:'Editor form'}), field(form,'title','Judul form'), field(form,'desc','Deskripsi form','textarea')),
-    ...cards))));
+    h('div',{className:'row g-0'}, add, h('div',{className:'col-md-9 col-lg-7'}, h('div',{className:'work'},
+    h('div',{className:'card top'}, h('h1',{textContent:'Editor form'}), field(form,'title','Judul form'), rich(form,'desc','Deskripsi form')),
+    ...cards)), outline));
   skin(true);
 }
 
@@ -161,12 +235,20 @@ function render(preview){
     if(q.type==='file') return r.data||'';
     return r.input.value.trim();
   };
-  const refresh = () => form.items.forEach(q=>{
-    const p = form.items.find(x=>x.id===q.showIf);
-    if(p) rows[q.id].el.hidden = !value(p).split(', ').includes((q.showVal||'').trim());
-  });
+  const refresh = () => {
+    let inHead = true, inSub = true;
+    form.items.forEach(q=>{
+      const p = form.items.find(x=>x.id===q.showIf);
+      const v = p ? value(p) : '';
+      const own = !p || (q.showVal ? v.split(', ').includes(q.showVal) : !!v);
+      let show = inHead && inSub && own;
+      if(q.type==='header'){ inHead = show = own; inSub = true; }
+      if(q.type==='sub'){ inSub = own; show = inHead && own; }
+      rows[q.id].el.hidden = !show;
+    });
+  };
   const nodes = form.items.map(q=>{
-    const help = q.help && h('div',{className:'mute',textContent:q.help});
+    const help = q.help && h('div',{className:'mute',innerHTML:clean(q.help)});
     const r = rows[q.id] = {};
     if(q.type==='header'||q.type==='sub') return r.el = h('div',{}, h(q.type==='header'?'h2':'h3',{textContent:q.label}), help);
     const el = r.el = h('div',{className:'card'}, h('strong',{textContent:(q.label||'')+(q.required?' *':'')}), help);
@@ -184,7 +266,7 @@ function render(preview){
   });
   const send = h('button',{textContent:'Kirim jawaban',className:'btn btn-primary w-100'});
   const f = h('form',{noValidate:true, oninput:refresh, onchange:refresh},
-    h('div',{className:'card top'}, h('h1',{textContent:form.title}), h('div',{className:'mute',textContent:form.desc||''})),
+    h('div',{className:'card top'}, h('h1',{textContent:form.title}), h('div',{className:'mute',innerHTML:clean(form.desc)})),
     nodes, send);
   f.onsubmit = async e => {
     e.preventDefault();
