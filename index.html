@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Formulir</title>
+<style>
+:root{--bg:#e8eeec;--card:#fff;--ink:#14302b;--mute:#5b716c;--line:#c3d2ce;--acc:#0b6e5f}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:680px;margin:auto;padding:20px 14px 80px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:16px;margin-bottom:12px}
+.top{border-top:10px solid var(--acc)}
+h1,h2,h3{margin:0 0 6px;line-height:1.25}
+h2{background:var(--acc);color:#fff;padding:10px 16px;border-radius:6px;margin:24px 0 12px;font-size:1.2rem}
+h3{font-size:1.05rem;border-bottom:2px solid var(--acc);padding-bottom:4px;margin:18px 0 12px}
+input,textarea,select{font:inherit;color:inherit;width:100%;padding:9px;border:1px solid var(--line);border-radius:5px;background:#fff;margin-top:6px}
+input[type=radio],input[type=checkbox]{width:auto;margin:0 8px 0 0}
+label.opt{display:block;padding:3px 0}
+button{font:inherit;padding:8px 14px;border-radius:5px;border:1px solid var(--acc);background:#fff;color:var(--acc);cursor:pointer;margin:6px 6px 0 0}
+button.main{background:var(--acc);color:#fff}
+img{max-width:100%;border-radius:6px;display:block;margin-top:8px}
+.mute{color:var(--mute);font-size:.9rem;white-space:pre-line}
+</style>
+</head>
+<body>
+<main id="app">Memuat…</main>
+<script>
+// TEMPEL URL Web App dari Google Apps Script di sini:
+const SCRIPT_URL = '';
+
+const TYPES = {header:'Header bagian',sub:'Sub-bagian',info:'Teks penjelasan',image:'Gambar',short:'Jawaban singkat',long:'Paragraf',number:'Angka',date:'Tanggal',radio:'Pilihan ganda',checkbox:'Kotak centang',select:'Dropdown',file:'Upload foto'};
+const CHOICE = ['radio','checkbox','select'], STATIC = ['header','sub','info','image'];
+const app = document.getElementById('app');
+let form = {title:'Form Baru', desc:'', items:[]};
+
+function h(tag, props, ...kids){
+  const el = Object.assign(document.createElement(tag), props);
+  el.append(...kids.flat().filter(Boolean));
+  return el;
+}
+const btn = (text, onclick, cls='') => h('button',{type:'button',textContent:text,onclick,className:cls});
+
+function shrink(file){
+  return new Promise((ok, fail) => {
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, 1000 / Math.max(img.width, img.height));
+      const c = h('canvas',{width:img.width*k, height:img.height*k});
+      const g = c.getContext('2d');
+      g.fillStyle = '#fff'; g.fillRect(0,0,c.width,c.height);
+      g.drawImage(img,0,0,c.width,c.height);
+      ok(c.toDataURL('image/jpeg',.7));
+    };
+    img.onerror = () => fail(alert('Gambar tidak bisa dibaca'));
+    img.src = URL.createObjectURL(file);
+  });
+}
+
+async function api(body){
+  const res = await fetch(SCRIPT_URL, body ? {method:'POST', body:JSON.stringify(body)} : undefined);
+  const data = await res.json();
+  if(data.error) throw new Error(data.error);
+  return data;
+}
+
+/* ---------- Editor (buka dengan #admin) ---------- */
+function keep(){ try{localStorage.setItem('draft', JSON.stringify(form))}catch(e){} }
+function field(obj, key, placeholder, tag='input'){
+  return h(tag,{value:obj[key]||'', placeholder, oninput:e=>{obj[key]=e.target.value; keep()}});
+}
+function builder(){
+  keep();
+  const list = form.items;
+  const redraw = () => { const y = scrollY; builder(); scrollTo(0,y); };
+  const cards = list.map((q,i) => {
+    const type = h('select',{onchange:e=>{q.type=e.target.value; redraw()}},
+      Object.entries(TYPES).map(([v,t])=>h('option',{value:v,textContent:t})));
+    type.value = q.type;
+    const card = h('div',{className:'card'}, type,
+      field(q,'label', q.type==='image'?'Keterangan gambar':'Judul / pertanyaan'));
+    if(q.type!=='image') card.append(field(q,'help','Deskripsi (opsional)','textarea'));
+    if(q.type==='image'){
+      card.append(h('input',{type:'file',accept:'image/*',onchange:async e=>{q.src=await shrink(e.target.files[0]); redraw()}}));
+      if(q.src) card.append(h('img',{src:q.src,alt:''}));
+    }
+    if(CHOICE.includes(q.type)){
+      const t = field(q,'options','Satu pilihan per baris','textarea'); t.rows=4; card.append(t);
+    }
+    if(!STATIC.includes(q.type))
+      card.append(h('label',{className:'opt'}, h('input',{type:'checkbox',checked:!!q.required,onchange:e=>{q.required=e.target.checked; keep()}}),'Wajib diisi'));
+    const parents = list.slice(0,i).filter(p=>CHOICE.includes(p.type));
+    if(parents.length){
+      const s = h('select',{onchange:e=>{q.showIf=e.target.value; keep()}},
+        h('option',{value:'',textContent:'Selalu tampil'}),
+        parents.map(p=>h('option',{value:p.id,textContent:'Tampil jika: '+(p.label||'(tanpa judul)')})));
+      s.value = q.showIf||'';
+      card.append(s, field(q,'showVal','…jawabannya sama dengan (tulis pilihannya)'));
+    }
+    const move = d => { const j=i+d; if(list[j]){[list[i],list[j]]=[list[j],list[i]]; redraw()} };
+    card.append(btn('Naik',()=>move(-1)), btn('Turun',()=>move(1)),
+      btn('Duplikat',()=>{list.splice(i+1,0,{...q,id:'q'+Date.now()}); redraw()}),
+      btn('Hapus',()=>{if(confirm('Hapus item ini?')){list.splice(i,1); redraw()}}));
+    return card;
+  });
+  const add = h('div',{className:'card'}, h('strong',{textContent:'Tambah item'}), h('br'),
+    Object.entries(TYPES).map(([type,t])=>btn(t,()=>{list.push({id:'q'+Date.now(),type,label:'',options:'Pilihan 1\nPilihan 2'}); redraw()})));
+  const save = btn('Simpan & terbitkan', async()=>{
+    if(!SCRIPT_URL) return alert('SCRIPT_URL belum diisi. Draf hanya tersimpan di browser ini.');
+    const password = prompt('Password admin:');
+    if(!password) return;
+    save.disabled = true;
+    try{ await api({action:'save',password,form}); alert('Form terbit!'); }
+    catch(e){ alert('Gagal menyimpan: '+e.message); }
+    save.disabled = false;
+  },'main');
+  app.replaceChildren(
+    h('div',{className:'card top'}, h('h1',{textContent:'Editor form'}), field(form,'title','Judul form'), field(form,'desc','Deskripsi form','textarea')),
+    ...cards, add, save, btn('Lihat hasil form',()=>render(true)));
+}
+
+/* ---------- Halaman isi ---------- */
+function render(preview){
+  const rows = {};
+  const value = q => {
+    const r = rows[q.id];
+    if(!r || r.el.hidden) return '';
+    if(q.type==='radio'||q.type==='checkbox') return [...r.el.querySelectorAll('input:checked')].map(x=>x.value).join(', ');
+    if(q.type==='file') return r.data||'';
+    return r.input.value.trim();
+  };
+  const refresh = () => form.items.forEach(q=>{
+    const p = form.items.find(x=>x.id===q.showIf);
+    if(p) rows[q.id].el.hidden = !value(p).split(', ').includes((q.showVal||'').trim());
+  });
+  const nodes = form.items.map(q=>{
+    const help = q.help && h('div',{className:'mute',textContent:q.help});
+    const r = rows[q.id] = {};
+    if(q.type==='header'||q.type==='sub') return r.el = h('div',{}, h(q.type==='header'?'h2':'h3',{textContent:q.label}), help);
+    const el = r.el = h('div',{className:'card'}, h('strong',{textContent:(q.label||'')+(q.required?' *':'')}), help);
+    const opts = (q.options||'').split('\n').map(s=>s.trim()).filter(Boolean);
+    if(q.type==='image'){ if(q.src) el.append(h('img',{src:q.src,alt:q.label||''})); }
+    else if(q.type==='radio'||q.type==='checkbox')
+      el.append(...opts.map(o=>h('label',{className:'opt'}, h('input',{type:q.type,name:q.id,value:o}), o)));
+    else if(q.type==='select')
+      el.append(r.input = h('select',{}, h('option',{value:'',textContent:'Pilih…'}), opts.map(o=>h('option',{value:o,textContent:o}))));
+    else if(q.type==='file')
+      el.append(h('input',{type:'file',accept:'image/*',onchange:async e=>{r.data=''; if(e.target.files[0]) r.data=await shrink(e.target.files[0])}}));
+    else if(q.type!=='info')
+      el.append(r.input = q.type==='long' ? h('textarea',{rows:4}) : h('input',{type:{number:'number',date:'date'}[q.type]||'text'}));
+    return el;
+  });
+  const send = h('button',{textContent:'Kirim jawaban',className:'main'});
+  const f = h('form',{noValidate:true, oninput:refresh, onchange:refresh},
+    h('div',{className:'card top'}, h('h1',{textContent:form.title}), h('div',{className:'mute',textContent:form.desc||''})),
+    nodes, send);
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const answers = {};
+    for(const q of form.items){
+      if(STATIC.includes(q.type) || rows[q.id].el.hidden) continue;
+      const v = value(q);
+      if(q.required && !v){ rows[q.id].el.scrollIntoView(); return alert('Mohon isi: '+q.label); }
+      answers[q.id] = v;
+    }
+    if(preview || !SCRIPT_URL) return alert('Mode pratinjau, jawaban tidak dikirim.');
+    send.disabled = true; send.textContent = 'Mengirim…';
+    try{
+      await api({action:'submit',answers});
+      app.replaceChildren(h('div',{className:'card top'}, h('h1',{textContent:'Jawaban terkirim'}), btn('Isi lagi',()=>render())));
+    }catch(err){ alert('Gagal mengirim: '+err.message); send.disabled=false; send.textContent='Kirim jawaban'; }
+  };
+  app.replaceChildren(f);
+  if(preview) app.prepend(btn('Kembali ke editor',builder));
+  refresh();
+}
+
+(async()=>{
+  const admin = location.hash==='#admin';
+  try{
+    if(SCRIPT_URL) form = await api();
+    else form = JSON.parse(localStorage.getItem('draft')) || form;
+  }catch(e){ app.textContent = 'Gagal memuat form. Cek SCRIPT_URL dan akses deployment.'; return; }
+  admin ? builder() : render();
+})();
+onhashchange = () => location.reload();
+</script>
+</body>
+</html>
