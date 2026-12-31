@@ -1,4 +1,4 @@
-const PASSWORD = 'ganti-password-ini';
+const PASSWORD = 'adminbsi';
 
 function sheet_(name) {
   const ss = SpreadsheetApp.getActive();
