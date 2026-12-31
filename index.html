@@ -210,6 +210,17 @@ function builder(){
             h('input',{type:'file',accept:'image/*',onchange:async e=>{row.src=await shrink(e.target.files[0]); redraw()}}),
             btn('Hapus baris',()=>{q.rows.splice(k,1); redraw()}))));
       });
+      const bulk = h('textarea',{rows:4,placeholder:'Tempel satu kolom produk di sini (satu produk per baris)'});
+      const kind = h('select',{},
+        h('option',{value:'check',textContent:'Semua produk: centang pilihan'}), h('option',{value:'text',textContent:'Semua produk: isi sendiri'}));
+      card.append(bulk, kind, btn('Jadikan daftar produk',()=>{
+        const have = new Set(q.rows.map(r=>r.label));
+        const names = [...new Set(bulk.value.split('\n').map(x=>x.split('\t')[0].trim()).filter(x=>x && !have.has(x)))];
+        if(!names.length) return alert('Tidak ada produk baru untuk ditambahkan.');
+        q.rows = q.rows.filter(r=>r.label||r.src)
+          .concat(names.map((label,k)=>({id:'r'+Date.now()+'_'+k,label,mode:kind.value})));
+        redraw();
+      },'btn-primary'));
       card.append(btn('+ Tambah baris',()=>{q.rows.push({id:'r'+Date.now(),mode:'check'}); redraw()}));
     }
     if(!STATIC.includes(q.type))
