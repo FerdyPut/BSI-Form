@@ -64,12 +64,20 @@ h3{border-color:#3fc48a}
 <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js"></script>
 <script>
 // TEMPEL URL Web App dari Google Apps Script di sini:
-const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbxjc-F60tA7M7g9IWCnK7O873lqQfLVWngCpB1F__uwNXbHdy6kEchcoIH3aK1XGM56/exec';
+const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbxmjlMqde3jm3N8iLtmAqJw6T-osNY8r4CsRGFnKAWleDOdrF1NeCoyEVLF9zK3tSLR/exec';
 
 const TYPES = {header:'Header bagian',sub:'Sub-bagian',info:'Teks penjelasan',image:'Gambar',short:'Jawaban singkat',long:'Paragraf',number:'Angka',date:'Tanggal',radio:'Pilihan ganda',checkbox:'Kotak centang',select:'Dropdown',file:'Upload foto',table:'Tabel bergambar'};
 const CHOICE = ['radio','checkbox','select'], STATIC = ['header','sub','info','image'];
 const app = document.getElementById('app');
 let form = {title:'Form Baru', desc:'', items:[]};
+// ===== Teks yang boleh kamu ubah =====
+const ADMIN_INFO = `Halaman ini khusus admin. Jangan bagikan password.
+Perubahan form baru berlaku setelah klik "Simpan & terbitkan".
+
+© 2026 STT. Hak cipta dilindungi.`;
+const GREETING = `Halo {nama} - {area}
+Selamat datang di Survey STT. Mohon gunakan tools ini dengan bijak dan segera mengisi survey ini sebagai kebutuhan untuk analisa lanjutan.
+Pengisian bisa dilakukan berkali-kali, namun kami akan melakukan crosscheck dan mengambil yang paling terakhir.`;
 let token = '', user = null, surveyId = '', adminPass = '';
 
 function h(tag, props, ...kids){
@@ -380,7 +388,7 @@ const fail = e => alert('Gagal: '+e.message);
 function pickPage(surveys){
   skin(false);
   app.replaceChildren(
-    h('div',{className:'card top'}, h('h1',{textContent:'Pilih survey'}), h('div',{className:'mute',textContent:user.nama+' — '+user.area}),
+    h('div',{className:'card top'}, h('h1',{textContent:'Pilih survey'}), h('div',{style:'white-space:pre-line',textContent:GREETING.replace('{nama}',()=>user.nama).replace('{area}',()=>user.area)}),
       btn('Keluar',()=>{ try{localStorage.removeItem('token')}catch(e){} location.reload(); })),
     ...surveys.map(x=>h('div',{className:'card'}, h('strong',{textContent:x.title}), h('br'),
       btn('Isi survey',async()=>{
@@ -407,13 +415,15 @@ async function adminList(){
   };
   const run = job => () => job().catch(fail);
   app.replaceChildren(
+    h('div',{className:'card mute',textContent:ADMIN_INFO}),
     h('div',{className:'card top'}, h('h1',{textContent:'Daftar survey'}),
       btn('+ Survey baru',run(()=>create({title:'Survey baru',desc:'',items:[]})),'btn-primary')),
     ...surveys.map(x=>h('div',{className:'card'}, h('strong',{textContent:x.title}),
       h('div',{className:'mute',textContent:x.active?'Aktif':'Nonaktif'}),
       btn('Edit',run(()=>edit(x.id))),
       btn('Duplikat',run(async()=>{ const f = (await call('get',{id:x.id})).form; f.title += ' (salinan)'; await create(f); })),
-      btn(x.active?'Nonaktifkan':'Aktifkan',run(async()=>{ await call('toggle',{id:x.id}); await adminList(); })), access(x))));
+      btn(x.active?'Nonaktifkan':'Aktifkan',run(async()=>{ await call('toggle',{id:x.id}); await adminList(); })),
+      btn('Hapus',run(async()=>{ if(!confirm('Hapus survey "'+x.title+'"? Form-nya hilang permanen, tab jawaban tetap ada.')) return; await call('delete',{id:x.id}); await adminList(); }),'btn-outline-danger'), access(x))));
   skin(false);
 }
 function loginPage(){
