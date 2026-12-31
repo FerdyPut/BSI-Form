@@ -70,6 +70,7 @@ const TYPES = {header:'Header bagian',sub:'Sub-bagian',info:'Teks penjelasan',im
 const CHOICE = ['radio','checkbox','select'], STATIC = ['header','sub','info','image'];
 const app = document.getElementById('app');
 let form = {title:'Form Baru', desc:'', items:[]};
+let token = '', user = null;
 
 function h(tag, props, ...kids){
   const el = Object.assign(document.createElement(tag), props);
@@ -346,23 +347,52 @@ function render(preview){
     if(preview || !SCRIPT_URL) return alert('Mode pratinjau, jawaban tidak dikirim.');
     send.disabled = true; send.textContent = 'Mengirim…';
     try{
-      await api({action:'submit',answers});
+      await api({action:'submit',token,answers});
       app.replaceChildren(h('div',{className:'card top'}, h('h1',{textContent:'Jawaban terkirim'}), btn('Isi lagi',()=>render())));
     }catch(err){ alert('Gagal mengirim: '+err.message); send.disabled=false; send.textContent='Kirim jawaban'; }
   };
   app.replaceChildren(f);
+  if(user && !preview) app.prepend(h('div',{className:'card'}, h('strong',{textContent:'Masuk sebagai '+user.nama+' — '+user.area}), h('br'),
+    btn('Keluar',()=>{ try{localStorage.removeItem('token')}catch(e){} location.reload(); })));
   if(preview) app.prepend(btn('Kembali ke editor',builder));
   skin(false);
   refresh();
 }
 
+async function login(t){
+  const data = await api({action:'login',token:t});
+  token = t; user = data.user; form = data.form;
+  try{localStorage.setItem('token',t)}catch(e){}
+  render();
+}
+function loginPage(){
+  skin(false);
+  const input = h('input',{className:'form-control',placeholder:'Token surveyor',autocomplete:'off'});
+  const go = h('button',{textContent:'Masuk',className:'btn btn-primary w-100'});
+  const f = h('form',{className:'card top'}, h('h1',{textContent:'Login surveyor'}), input, go);
+  f.onsubmit = async e => {
+    e.preventDefault(); go.disabled = true;
+    try{ await login(input.value.trim()); }
+    catch(err){ alert(err.message); go.disabled = false; }
+  };
+  app.replaceChildren(f);
+}
 (async()=>{
-  const admin = location.hash==='#admin';
-  try{
-    if(SCRIPT_URL) form = await api();
-    else form = JSON.parse(localStorage.getItem('draft')) || form;
-  }catch(e){ app.textContent = 'Gagal memuat form. Cek SCRIPT_URL dan akses deployment.'; return; }
-  admin || !SCRIPT_URL || !form.items.length ? builder() : render();
+  if(!SCRIPT_URL){
+    try{ form = JSON.parse(localStorage.getItem('draft')) || form; }catch(e){}
+    return builder();
+  }
+  if(location.hash==='#admin'){
+    try{
+      form = (await api({action:'load',password:prompt('Password admin:')})).form;
+      builder();
+    }catch(e){ app.textContent = 'Gagal masuk admin: '+e.message; }
+    return;
+  }
+  let saved = '';
+  try{ saved = localStorage.getItem('token')||''; }catch(e){}
+  if(saved) try{ return await login(saved); }catch(e){}
+  loginPage();
 })();
 onhashchange = () => location.reload();
 </script>
