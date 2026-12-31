@@ -64,13 +64,13 @@ h3{border-color:#3fc48a}
 <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js"></script>
 <script>
 // TEMPEL URL Web App dari Google Apps Script di sini:
-const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbyvHYdVJ-yZXHQTNJUDeTfmEoko3M7UEke25H7DS5B7JNdH-rS1k0V3JbNQia04-vUp/exec';
+const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbznHg0KOCD-6vd-y-70fxu2yoaQt7XefYWSLmrQb-y5IIlXuB5Ge4al1G62v3FjAQea/exec';
 
 const TYPES = {header:'Header bagian',sub:'Sub-bagian',info:'Teks penjelasan',image:'Gambar',short:'Jawaban singkat',long:'Paragraf',number:'Angka',date:'Tanggal',radio:'Pilihan ganda',checkbox:'Kotak centang',select:'Dropdown',file:'Upload foto',table:'Tabel bergambar'};
 const CHOICE = ['radio','checkbox','select'], STATIC = ['header','sub','info','image'];
 const app = document.getElementById('app');
 let form = {title:'Form Baru', desc:'', items:[]};
-let token = '', user = null;
+let token = '', user = null, surveyId = '', adminPass = '';
 
 function h(tag, props, ...kids){
   const el = Object.assign(document.createElement(tag), props);
@@ -200,6 +200,7 @@ function builder(){
       card.append(h('div',{className:'mute',textContent:'Pilihan untuk baris centang'}), o);
       q.rows = q.rows || [];
       q.rows.forEach((row,k)=>{
+        row.id = row.id ?? String(k);
         const mode = h('select',{onchange:e=>{row.mode=e.target.value; keep()}},
           h('option',{value:'check',textContent:'Jawab: centang pilihan'}), h('option',{value:'text',textContent:'Jawab: isi sendiri'}));
         mode.value = row.mode||'check';
@@ -209,7 +210,7 @@ function builder(){
             h('input',{type:'file',accept:'image/*',onchange:async e=>{row.src=await shrink(e.target.files[0]); redraw()}}),
             btn('Hapus baris',()=>{q.rows.splice(k,1); redraw()}))));
       });
-      card.append(btn('+ Tambah baris',()=>{q.rows.push({mode:'check'}); redraw()}));
+      card.append(btn('+ Tambah baris',()=>{q.rows.push({id:'r'+Date.now(),mode:'check'}); redraw()}));
     }
     if(!STATIC.includes(q.type))
       card.append(h('label',{className:'opt form-check form-switch'}, h('input',{type:'checkbox',checked:!!q.required,onchange:e=>{q.required=e.target.checked; keep()}}),'Wajib diisi'));
@@ -247,10 +248,8 @@ function builder(){
     Object.entries(TYPES).map(([type,t])=>btn(t,()=>{list.push({id:'q'+Date.now(),type,label:'',options:type==='table'?'Ya\nTidak':'Pilihan 1\nPilihan 2',rows:[{mode:'check'}]}); redraw()})));
   const save = btn('Simpan & terbitkan', async()=>{
     if(!SCRIPT_URL) return alert('SCRIPT_URL belum diisi. Draf hanya tersimpan di browser ini.');
-    const password = prompt('Password admin:');
-    if(!password) return;
     save.disabled = true;
-    try{ await api({action:'save',password,form}); alert('Form terbit!'); }
+    try{ await api({action:'save',password:adminPass,id:surveyId,form}); alert('Form terbit!'); }
     catch(e){ alert('Gagal menyimpan: '+e.message); }
     save.disabled = false;
   },'btn-primary');
@@ -274,7 +273,7 @@ function builder(){
     h('div',{className:'mute',textContent:'Geser untuk memindahkan. Header membawa isi bagiannya.'}), rowsList);
   app.replaceChildren(
     h('nav',{className:'bar'}, h('div',{}, btn('☰ Tambah item',()=>toggle('tutup-kiri')), h('strong',{className:'ms-2',textContent:'Form Builder'})),
-      h('div',{}, btn('☰ Susunan',()=>toggle('tutup-kanan')), btn('Pratinjau',()=>render(true),'btn-outline-secondary'), save)),
+      h('div',{}, ...[SCRIPT_URL && btn('← Daftar survey',()=>{ if(confirm('Sudah disimpan? Perubahan yang belum disimpan akan hilang.')) adminList(); }), btn('☰ Susunan',()=>toggle('tutup-kanan')), btn('Pratinjau',()=>render(true),'btn-outline-secondary'), save].filter(Boolean))),
     h('div',{className:'row g-0'}, add, h('div',{className:'col-12 col-md'}, h('div',{className:'work'},
     h('div',{className:'card top'}, h('h1',{textContent:'Editor form'}), field(form,'title','Judul form'), rich(form,'desc','Deskripsi form')),
     ...cards)), outline));
@@ -284,7 +283,7 @@ function builder(){
 /* ---------- Halaman isi ---------- */
 function render(preview){
   const rows = {};
-  const answers = q => rows[q.id].cells.map(c=>{
+  const cells = q => rows[q.id].cells.map(c=>{
     const x = c.querySelector('input[type=text]') || c.querySelector('input:checked');
     return x ? x.value.trim() : '';
   });
@@ -293,7 +292,7 @@ function render(preview){
     if(!r || r.el.hidden) return '';
     if(q.type==='radio'||q.type==='checkbox') return [...r.el.querySelectorAll('input:checked')].map(x=>x.value).join(', ');
     if(q.type==='file') return r.data||'';
-    if(q.type==='table') return answers(q).map((a,k)=>a && (q.rows[k].label||'Baris '+(k+1))+': '+a).filter(Boolean).join('; ');
+    if(q.type==='table') return cells(q).map((a,k)=>a && (q.rows[k].label||'Baris '+(k+1))+': '+a).filter(Boolean).join('; ');
     return r.input.value.trim();
   };
   const refresh = () => {
@@ -341,19 +340,20 @@ function render(preview){
     for(const q of form.items){
       if(STATIC.includes(q.type) || rows[q.id].el.hidden) continue;
       const v = value(q);
-      if(q.required && (!v || q.type==='table' && answers(q).includes(''))){ rows[q.id].el.scrollIntoView(); return alert('Mohon isi: '+q.label); }
-      answers[q.id] = v;
+      if(q.required && (!v || q.type==='table' && cells(q).includes(''))){ rows[q.id].el.scrollIntoView(); return alert('Mohon isi: '+q.label); }
+      if(q.type==='table') cells(q).forEach((a,k)=>answers[q.id+'_'+(q.rows[k].id??k)] = a);
+      else answers[q.id] = v;
     }
     if(preview || !SCRIPT_URL) return alert('Mode pratinjau, jawaban tidak dikirim.');
     send.disabled = true; send.textContent = 'Mengirim…';
     try{
-      await api({action:'submit',token,answers});
-      app.replaceChildren(h('div',{className:'card top'}, h('h1',{textContent:'Jawaban terkirim'}), btn('Isi lagi',()=>render())));
+      await api({action:'submit',token,id:surveyId,answers});
+      app.replaceChildren(h('div',{className:'card top'}, h('h1',{textContent:'Jawaban terkirim'}), btn('Isi lagi',()=>render()), btn('Daftar survey',()=>login(token))));
     }catch(err){ alert('Gagal mengirim: '+err.message); send.disabled=false; send.textContent='Kirim jawaban'; }
   };
   app.replaceChildren(f);
   if(user && !preview) app.prepend(h('div',{className:'card'}, h('strong',{textContent:'Masuk sebagai '+user.nama+' — '+user.area}), h('br'),
-    btn('Keluar',()=>{ try{localStorage.removeItem('token')}catch(e){} location.reload(); })));
+    btn('← Daftar survey',()=>login(token)), btn('Keluar',()=>{ try{localStorage.removeItem('token')}catch(e){} location.reload(); })));
   if(preview) app.prepend(btn('Kembali ke editor',builder));
   skin(false);
   refresh();
@@ -361,9 +361,41 @@ function render(preview){
 
 async function login(t){
   const data = await api({action:'login',token:t});
-  token = t; user = data.user; form = data.form;
+  token = t; user = data.user;
   try{localStorage.setItem('token',t)}catch(e){}
-  render();
+  pickPage(data.surveys);
+}
+const fail = e => alert('Gagal: '+e.message);
+function pickPage(surveys){
+  skin(false);
+  app.replaceChildren(
+    h('div',{className:'card top'}, h('h1',{textContent:'Pilih survey'}), h('div',{className:'mute',textContent:user.nama+' — '+user.area}),
+      btn('Keluar',()=>{ try{localStorage.removeItem('token')}catch(e){} location.reload(); })),
+    ...surveys.map(x=>h('div',{className:'card'}, h('strong',{textContent:x.title}), h('br'),
+      btn('Isi survey',async()=>{
+        try{ form = (await api({action:'open',token,id:x.id})).form; surveyId = x.id; render(); }catch(e){ fail(e); }
+      },'btn-primary'))),
+    h('div',{className:'mute',textContent:surveys.length?'':'Belum ada survey yang aktif.'}));
+}
+async function adminList(){
+  const call = (action,extra) => api({action,password:adminPass,...extra});
+  const {surveys} = await call('load');
+  const edit = async(id,f)=>{ surveyId = id; form = f || (await call('get',{id})).form; builder(); };
+  const create = async(f)=>{
+    const id = 's'+Date.now();
+    await call('save',{id,form:f});
+    await edit(id,f);
+  };
+  const run = job => () => job().catch(fail);
+  skin(false);
+  app.replaceChildren(
+    h('div',{className:'card top'}, h('h1',{textContent:'Daftar survey'}),
+      btn('+ Survey baru',run(()=>create({title:'Survey baru',desc:'',items:[]})),'btn-primary')),
+    ...surveys.map(x=>h('div',{className:'card'}, h('strong',{textContent:x.title}),
+      h('div',{className:'mute',textContent:x.active?'Aktif':'Nonaktif'}),
+      btn('Edit',run(()=>edit(x.id))),
+      btn('Duplikat',run(async()=>{ const f = (await call('get',{id:x.id})).form; f.title += ' (salinan)'; await create(f); })),
+      btn(x.active?'Nonaktifkan':'Aktifkan',run(async()=>{ await call('toggle',{id:x.id}); await adminList(); })))));
 }
 function loginPage(){
   skin(false);
@@ -384,8 +416,8 @@ function loginPage(){
   }
   if(location.hash==='#admin'){
     try{
-      form = (await api({action:'load',password:prompt('Password admin:')})).form;
-      builder();
+      adminPass = prompt('Password admin:');
+      await adminList();
     }catch(e){ app.textContent = 'Gagal masuk admin: '+e.message; }
     return;
   }
