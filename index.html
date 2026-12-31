@@ -57,6 +57,8 @@ h3{border-color:#3fc48a}
 .flow span{flex:0 0 35%}
 .trow{display:grid;grid-template-columns:1fr 40%;gap:12px;align-items:center;border-top:1px solid #edf0f5;padding:10px 0}
 .trow img{max-height:140px}
+.paste{margin-top:8px;padding:12px;border:2px dashed #c5cede;border-radius:8px;color:#6c757d;text-align:center;cursor:pointer}
+.paste:focus{border-color:#218c62;background:#dcf5e9;outline:0}
 </style>
 </head>
 <body>
@@ -113,6 +115,16 @@ function shrink(file){
   });
 }
 
+function pasteBox(done){
+  const take = async(e,data)=>{
+    const file = [...data.files].find(f=>f.type.startsWith('image/'));
+    e.preventDefault();
+    if(!file) return alert('Tidak ada gambar. Copy gambarnya (bukan link), lalu tempel lagi.');
+    done(await shrink(file));
+  };
+  return h('div',{className:'paste',tabIndex:0,textContent:'Klik di sini lalu Ctrl+V, atau seret gambar ke sini',
+    onpaste:e=>take(e,e.clipboardData), ondragover:e=>e.preventDefault(), ondrop:e=>take(e,e.dataTransfer)});
+}
 async function api(body){
   const res = await fetch(SCRIPT_URL, body ? {method:'POST', body:JSON.stringify(body)} : undefined);
   const data = await res.json();
@@ -169,7 +181,7 @@ function builder(){
       field(q,'label', q.type==='image'?'Keterangan gambar':'Judul / pertanyaan'));
     if(q.type!=='image') card.append(rich(q,'help','Deskripsi (opsional)'));
     if(q.type==='image'){
-      card.append(h('input',{type:'file',accept:'image/*',onchange:async e=>{q.src=await shrink(e.target.files[0]); redraw()}}));
+      card.append(h('input',{type:'file',accept:'image/*',onchange:async e=>{q.src=await shrink(e.target.files[0]); redraw()}}), pasteBox(src=>{q.src=src; redraw()}));
       if(q.src) card.append(h('img',{src:q.src,alt:''}));
     }
     if(CHOICE.includes(q.type)){
@@ -215,7 +227,7 @@ function builder(){
         card.append(h('div',{className:'trow'},
           h('div',{}, field(row,'label','Isi baris '+(k+1)), mode),
           h('div',{}, row.src && h('img',{src:row.src,alt:''}),
-            h('input',{type:'file',accept:'image/*',onchange:async e=>{row.src=await shrink(e.target.files[0]); redraw()}}),
+            h('input',{type:'file',accept:'image/*',onchange:async e=>{row.src=await shrink(e.target.files[0]); redraw()}}), pasteBox(src=>{row.src=src; redraw()}),
             btn('Hapus baris',()=>{q.rows.splice(k,1); redraw()}))));
       });
       const bulk = h('textarea',{rows:4,placeholder:'Tempel satu kolom produk di sini (satu produk per baris)'});
