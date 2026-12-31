@@ -254,6 +254,28 @@ function builder(){
         v.value = q.showVal||'';
         card.append(v);
       }
+      if(p){
+        q.more = q.more || [];
+        if(q.more.length){
+          const logic = h('select',{onchange:e=>{q.any=e.target.value==='or'; keep()}},
+            h('option',{value:'and',textContent:'Semua syarat harus terpenuhi (DAN)'}), h('option',{value:'or',textContent:'Salah satu syarat saja (ATAU)'}));
+          logic.value = q.any ? 'or' : 'and';
+          card.append(logic);
+        }
+        q.more.forEach((c,k)=>{
+          const who = h('select',{onchange:e=>{c.id=e.target.value; c.val=''; redraw()}},
+            h('option',{value:'',textContent:'Pilih pertanyaan…'}),
+            parents.map(x=>h('option',{value:x.id,textContent:'…dan/atau dijawab: '+(x.label||'(tanpa judul)')})));
+          who.value = c.id;
+          const x = parents.find(y=>y.id===c.id);
+          const what = h('select',{onchange:e=>{c.val=e.target.value; keep()}},
+            h('option',{value:'',textContent:'Jawaban apa saja'}),
+            x && CHOICE.includes(x.type) && (x.options||'').split('\n').map(o=>o.trim()).filter(Boolean).map(o=>h('option',{value:o,textContent:'Hanya jika memilih: '+o})));
+          what.value = c.val||'';
+          card.append(who, what, btn('Hapus syarat',()=>{q.more.splice(k,1); redraw()}));
+        });
+        card.append(btn('+ Tambah syarat',()=>{q.more.push({id:'',val:''}); redraw()}));
+      }
       if(q.type==='header'||q.type==='sub') card.append(h('div',{className:'mute',textContent:'Syarat ini berlaku untuk semua item di bagian ini.'}));
     }
     const move = d => { const j=i+d; if(list[j]){[list[i],list[j]]=[list[j],list[i]]; redraw()} };
@@ -317,9 +339,13 @@ function render(preview){
   const refresh = () => {
     let inHead = true, inSub = true;
     form.items.forEach(q=>{
-      const p = form.items.find(x=>x.id===q.showIf);
-      const v = p ? value(p) : '';
-      const own = !p || (q.showVal ? q.showVal.split('\n').some(o=>v.split(', ').includes(o)) : !!v);
+      const tests = (q.showIf ? [{id:q.showIf,val:q.showVal}, ...(q.more||[])] : []).map(c=>{
+        const p = form.items.find(x=>x.id===c.id);
+        if(!p) return null;
+        const v = value(p);
+        return c.val ? c.val.split('\n').some(o=>v.split(', ').includes(o)) : !!v;
+      }).filter(t=>t!==null);
+      const own = !tests.length || (q.any ? tests.some(Boolean) : tests.every(Boolean));
       let show = inHead && inSub && own;
       if(q.type==='header'){ inHead = show = own; inSub = true; }
       if(q.type==='sub'){ inSub = own; show = inHead && own; }
