@@ -4,23 +4,27 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Formulir</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css">
 <style>
-:root{--bg:#e8eeec;--card:#fff;--ink:#14302b;--mute:#5b716c;--line:#c3d2ce;--acc:#0b6e5f}
-*{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
-main{max-width:680px;margin:auto;padding:20px 14px 80px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:16px;margin-bottom:12px}
-.top{border-top:10px solid var(--acc)}
-h1,h2,h3{margin:0 0 6px;line-height:1.25}
-h2{background:var(--acc);color:#fff;padding:10px 16px;border-radius:6px;margin:24px 0 12px;font-size:1.2rem}
-h3{font-size:1.05rem;border-bottom:2px solid var(--acc);padding-bottom:4px;margin:18px 0 12px}
-input,textarea,select{font:inherit;color:inherit;width:100%;padding:9px;border:1px solid var(--line);border-radius:5px;background:#fff;margin-top:6px}
-input[type=radio],input[type=checkbox]{width:auto;margin:0 8px 0 0}
-label.opt{display:block;padding:3px 0}
-button{font:inherit;padding:8px 14px;border-radius:5px;border:1px solid var(--acc);background:#fff;color:var(--acc);cursor:pointer;margin:6px 6px 0 0}
-button.main{background:var(--acc);color:#fff}
+body{background:#f4f6f9}
+main{max-width:720px;margin:auto;padding:24px 14px 80px}
+main.admin{max-width:none;padding:0 0 80px}
+.card{display:block;border:0;box-shadow:0 1px 4px #0002;padding:20px;margin-bottom:16px}
+.top{border-top:5px solid #0d6efd}
+h1{font-size:1.6rem}
+h2{background:#0d6efd;color:#fff;padding:12px 20px;border-radius:6px;margin:28px 0 16px;font-size:1.2rem}
+h3{font-size:1.05rem;border-bottom:2px solid #0d6efd;padding-bottom:6px;margin:20px 0 14px}
+.form-control,.form-select{margin-top:8px}
+label.opt{display:block;padding-top:6px}
+label.opt input{margin-right:8px}
+.btn{margin:8px 6px 0 0}
 img{max-width:100%;border-radius:6px;display:block;margin-top:8px}
-.mute{color:var(--mute);font-size:.9rem;white-space:pre-line}
+.mute{color:#6c757d;font-size:.9rem;white-space:pre-line}
+.side{background:#343a40;color:#fff;padding:16px}
+.side .btn{display:block;width:100%;text-align:left;color:#dee2e6;border-color:#495057}
+.side .btn:hover{background:#0d6efd;color:#fff}
+.work{max-width:760px;margin:auto;padding:20px 14px}
+@media(min-width:768px){.side{position:sticky;top:0;height:100vh;overflow:auto}}
 </style>
 </head>
 <body>
@@ -39,7 +43,12 @@ function h(tag, props, ...kids){
   el.append(...kids.flat().filter(Boolean));
   return el;
 }
-const btn = (text, onclick, cls='') => h('button',{type:'button',textContent:text,onclick,className:cls});
+const btn = (text, onclick, cls='btn-outline-secondary') => h('button',{type:'button',textContent:text,onclick,className:'btn btn-sm '+cls});
+function skin(admin){
+  app.className = admin ? 'admin' : '';
+  app.querySelectorAll('input,textarea,select').forEach(x=>x.classList.add(
+    x.tagName==='SELECT' ? 'form-select' : ['radio','checkbox'].includes(x.type) ? 'form-check-input' : 'form-control'));
+}
 
 function shrink(file){
   return new Promise((ok, fail) => {
@@ -103,7 +112,7 @@ function builder(){
       btn('Hapus',()=>{if(confirm('Hapus item ini?')){list.splice(i,1); redraw()}}));
     return card;
   });
-  const add = h('div',{className:'card'}, h('strong',{textContent:'Tambah item'}), h('br'),
+  const add = h('aside',{className:'side col-md-3 col-lg-2 order-last order-md-first'}, h('h6',{textContent:'Tambah item'}),
     Object.entries(TYPES).map(([type,t])=>btn(t,()=>{list.push({id:'q'+Date.now(),type,label:'',options:'Pilihan 1\nPilihan 2'}); redraw()})));
   const save = btn('Simpan & terbitkan', async()=>{
     if(!SCRIPT_URL) return alert('SCRIPT_URL belum diisi. Draf hanya tersimpan di browser ini.');
@@ -113,10 +122,14 @@ function builder(){
     try{ await api({action:'save',password,form}); alert('Form terbit!'); }
     catch(e){ alert('Gagal menyimpan: '+e.message); }
     save.disabled = false;
-  },'main');
+  },'btn-primary');
   app.replaceChildren(
+    h('nav',{className:'navbar navbar-dark bg-primary px-3'}, h('span',{className:'navbar-brand',textContent:'Admin Form'}),
+      h('div',{}, btn('Pratinjau',()=>render(true),'btn-light'), save)),
+    h('div',{className:'row g-0'}, add, h('div',{className:'col-md-9 col-lg-10'}, h('div',{className:'work'},
     h('div',{className:'card top'}, h('h1',{textContent:'Editor form'}), field(form,'title','Judul form'), field(form,'desc','Deskripsi form','textarea')),
-    ...cards, add, save, btn('Lihat hasil form',()=>render(true)));
+    ...cards))));
+  skin(true);
 }
 
 /* ---------- Halaman isi ---------- */
@@ -150,7 +163,7 @@ function render(preview){
       el.append(r.input = q.type==='long' ? h('textarea',{rows:4}) : h('input',{type:{number:'number',date:'date'}[q.type]||'text'}));
     return el;
   });
-  const send = h('button',{textContent:'Kirim jawaban',className:'main'});
+  const send = h('button',{textContent:'Kirim jawaban',className:'btn btn-primary w-100'});
   const f = h('form',{noValidate:true, oninput:refresh, onchange:refresh},
     h('div',{className:'card top'}, h('h1',{textContent:form.title}), h('div',{className:'mute',textContent:form.desc||''})),
     nodes, send);
@@ -172,6 +185,7 @@ function render(preview){
   };
   app.replaceChildren(f);
   if(preview) app.prepend(btn('Kembali ke editor',builder));
+  skin(false);
   refresh();
 }
 
